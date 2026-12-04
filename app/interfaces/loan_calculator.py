@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import Dict, Any
+from decimal import Decimal
 
 class ILoanCalculator(ABC):
     """
@@ -17,6 +18,6 @@ class ILoanCalculator(ABC):
         pass
 
     @abstractmethod
-    def calculate_delinquency_penalty(self, overdue_balance: float, days_late: int) -> float:
+    def calculate_delinquency_penalty(self, overdue_balance: Decimal, days_late: int) -> float:
         """Calculate penalty fee if days_late exceeds project grace period."""
         pass

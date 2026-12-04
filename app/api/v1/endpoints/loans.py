@@ -127,7 +127,7 @@ def apply_for_loan(
 
     # 1. Enforce Borrowing Threshold (3x Shares)
     max_limit = calculator.calculate_borrowing_limit(account.total_shares)
-    if request.principal_amount > max_limit:
+    if float(request.principal_amount) > max_limit:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -172,7 +172,7 @@ def apply_for_loan(
 
     loan = Loan(
         member_id=request.member_id,
-        principal_amount=request.principal_amount,
+        principal_amount=float(request.principal_amount),
         interest_rate=amort["annual_interest_rate"],
         duration_months=request.duration_months,
         total_repayable=amort["total_repayable"],

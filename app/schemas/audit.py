@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Optional
 
 class AuditLogResponse(BaseModel):
+    """API Schema DTO: Serialized audit log event exposed to authorized SACCO administrators."""
     model_config = ConfigDict(from_attributes=True)
 
     id: int

@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 from app.interfaces.payment import IPaymentGateway, PaymentResult
 
 class MpesaDarajaGateway(IPaymentGateway):
@@ -10,7 +11,7 @@ class MpesaDarajaGateway(IPaymentGateway):
         self.consumer_key = consumer_key
         self.consumer_secret = consumer_secret
 
-    async def initiate_deposit(self, phone_number: str, amount: float, reference: str) -> PaymentResult:
+    async def initiate_deposit(self, phone_number: str, amount: Decimal, reference: str) -> PaymentResult:
         # In a real environment, this dispatches an HTTP POST to https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest
         tx_ref = f"DAR_{uuid.uuid4().hex[:10].upper()}"
         return PaymentResult(
@@ -21,7 +22,7 @@ class MpesaDarajaGateway(IPaymentGateway):
             raw_response={"CheckoutRequestID": f"ws_CO_{uuid.uuid4().hex[:8]}", "ResponseCode": "0"}
         )
 
-    async def disburse_funds(self, phone_number: str, amount: float, reference: str) -> PaymentResult:
+    async def disburse_funds(self, phone_number: str, amount: Decimal, reference: str) -> PaymentResult:
         tx_ref = f"B2C_{uuid.uuid4().hex[:10].upper()}"
         return PaymentResult(
             success=True,

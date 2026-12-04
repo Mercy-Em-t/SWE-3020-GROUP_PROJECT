@@ -13,6 +13,7 @@ from app.core.security import hash_password, verify_password, create_access_toke
 
 
 class AuthService:
+    """Application Service: Coordinates member registration, admin onboarding, and JWT authentication."""
     def __init__(self, member_repo: MemberRepository, audit_repo: AuditRepository):
         self.member_repo = member_repo
         self.audit_repo = audit_repo

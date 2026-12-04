@@ -4,6 +4,7 @@ from app.repositories.base import BaseRepository
 from app.models.entities import AuditLog
 
 class AuditRepository(BaseRepository[AuditLog]):
+    """Persistence Repository: Append-only data access for security and compliance audit logs."""
     def __init__(self, db: Session):
         super().__init__(AuditLog, db)
 

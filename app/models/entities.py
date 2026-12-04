@@ -8,29 +8,38 @@ def utc_now():
     return datetime.now(timezone.utc)
 
 class UserRole(str, enum.Enum):
+    """Domain Enumeration: Authorized RBAC roles across the SACCO platform."""
     MEMBER = "member"
     TREASURER = "treasurer"
     ADMIN = "admin"
 
+
 class TransactionType(str, enum.Enum):
+    """Domain Enumeration: Categorized ledger journal entry types."""
     DEPOSIT = "DEPOSIT"
     LOAN_DISBURSEMENT = "LOAN_DISBURSEMENT"
     LOAN_REPAYMENT = "LOAN_REPAYMENT"
     PENALTY = "PENALTY"
 
+
 class LoanStatus(str, enum.Enum):
+    """Domain Enumeration: Finite lifecycle states for SACCO credit facilities."""
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
     DISBURSED = "DISBURSED"
     CLOSED = "CLOSED"
 
+
 class GuarantorStatus(str, enum.Enum):
+    """Domain Enumeration: Approval states for peer loan guarantor commitments."""
     PENDING = "PENDING"
     ACCEPTED = "ACCEPTED"
     DECLINED = "DECLINED"
 
+
 class Member(Base):
+    """Domain Entity: Core SACCO member profile, credentials, and RBAC identity."""
     __tablename__ = "members"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -45,6 +54,7 @@ class Member(Base):
     loans = relationship("Loan", back_populates="borrower")
 
 class SavingsAccount(Base):
+    """Domain Entity: Member savings balance and equity share capital ledger header."""
     __tablename__ = "savings_accounts"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -56,7 +66,9 @@ class SavingsAccount(Base):
     member = relationship("Member", back_populates="account")
     transactions = relationship("LedgerTransaction", back_populates="account")
 
+
 class LedgerTransaction(Base):
+    """Domain Entity: Immutable append-only journal transaction record for auditing."""
     __tablename__ = "ledger_transactions"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -70,7 +82,9 @@ class LedgerTransaction(Base):
 
     account = relationship("SavingsAccount", back_populates="transactions")
 
+
 class Loan(Base):
+    """Domain Entity: Member credit facility record tracking principal, interest, and status."""
     __tablename__ = "loans"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -88,7 +102,9 @@ class Loan(Base):
     borrower = relationship("Member", back_populates="loans")
     guarantors = relationship("GuarantorCommitment", back_populates="loan")
 
+
 class GuarantorCommitment(Base):
+    """Domain Entity: Co-guarantor pledge linking a peer member to a borrower's loan."""
     __tablename__ = "guarantor_commitments"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -101,7 +117,9 @@ class GuarantorCommitment(Base):
     loan = relationship("Loan", back_populates="guarantors")
     guarantor = relationship("Member")
 
+
 class AuditLog(Base):
+    """Domain Entity: Tamper-evident security and operational event audit log entry."""
     __tablename__ = "audit_logs"
 
     id = Column(Integer, primary_key=True, index=True)

@@ -4,6 +4,7 @@ from app.repositories.base import BaseRepository
 from app.models.entities import Member, SavingsAccount
 
 class MemberRepository(BaseRepository[Member]):
+    """Persistence Repository: Member lookups and atomic account creation in SQLAlchemy."""
     def __init__(self, db: Session):
         super().__init__(Member, db)
 

@@ -6,6 +6,7 @@ EMAIL_REGEX = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
 
 class MemberRegisterRequest(BaseModel):
+    """API Schema DTO: Validated self-registration payload for new SACCO members."""
     email: str = Field(
         ...,
         pattern=EMAIL_REGEX,
@@ -41,6 +42,7 @@ class AdminMemberCreateRequest(BaseModel):
 
 
 class AdminMemberCreateResponse(BaseModel):
+    """API Schema DTO: Newly onboarded member summary including issued temporary password."""
     id: int
     email: str
     full_name: str
@@ -56,6 +58,7 @@ class MemberDirectoryEntry(BaseModel):
 
 
 class MemberLoginRequest(BaseModel):
+    """API Schema DTO: Authentication request accepting email, phone, or generic identifier."""
     email: Optional[str] = None
     phone_number: Optional[str] = None
     identifier: Optional[str] = None
@@ -63,6 +66,7 @@ class MemberLoginRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
+    """API Schema DTO: Issued JWT bearer token and authenticated member identity claims."""
     access_token: str
     token_type: str = "bearer"
     role: str
@@ -72,6 +76,7 @@ class TokenResponse(BaseModel):
 
 
 class MemberResponse(BaseModel):
+    """API Schema DTO: Public member profile representation without sensitive credentials."""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -83,6 +88,7 @@ class MemberResponse(BaseModel):
 
 
 class MemberDetailResponse(BaseModel):
+    """API Schema DTO: Enriched member profile combining identity with savings and share totals."""
     model_config = ConfigDict(from_attributes=True)
 
     id: int

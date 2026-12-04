@@ -1,10 +1,12 @@
 from typing import Optional, List
+from decimal import Decimal
 from sqlalchemy.orm import Session
 from app.repositories.base import BaseRepository
 from app.models.entities import Loan, GuarantorCommitment
 
 
 class LoanRepository(BaseRepository[Loan]):
+    """Persistence Repository: Data access for loan lifecycles, repayments, and guarantor commitments."""
     def __init__(self, db: Session):
         super().__init__(Loan, db)
 
@@ -17,11 +19,11 @@ class LoanRepository(BaseRepository[Loan]):
     def get_all_loans(self, limit: int = 100) -> List[Loan]:
         return self.db.query(Loan).order_by(Loan.created_at.desc()).limit(limit).all()
 
-    def add_guarantor(self, loan_id: int, guarantor_id: int, amount: float) -> GuarantorCommitment:
+    def add_guarantor(self, loan_id: int, guarantor_id: int, amount: Decimal) -> GuarantorCommitment:
         commitment = GuarantorCommitment(
             loan_id=loan_id,
             guarantor_member_id=guarantor_id,
-            amount_guaranteed=amount,
+            amount_guaranteed=float(amount),
             status="PENDING"
         )
         self.db.add(commitment)
@@ -37,12 +39,12 @@ class LoanRepository(BaseRepository[Loan]):
             self.db.refresh(loan)
         return loan
 
-    def apply_repayment(self, loan_id: int, amount: float) -> Loan:
+    def apply_repayment(self, loan_id: int, amount: Decimal) -> Loan:
         loan = self.get_by_id(loan_id)
         if not loan:
             raise ValueError(f"Loan with ID {loan_id} not found.")
 
-        loan.balance_outstanding = max(0.0, loan.balance_outstanding - amount)
+        loan.balance_outstanding = max(0.0, float(loan.balance_outstanding) - float(amount))
         if loan.balance_outstanding == 0.0:
             loan.status = "CLOSED"
         self.db.commit()
