@@ -1,7 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.core.security import get_current_user
+from app.core.security import (
+    decode_access_token,
+    get_current_user,
+    revoke_access_token,
+    security_scheme
+)
 from app.models.entities import Member
 from app.schemas.member import (
     MemberRegisterRequest,
@@ -11,6 +16,7 @@ from app.schemas.member import (
 )
 from app.repositories.member_repo import MemberRepository
 from app.repositories.audit_repo import AuditRepository
+from fastapi.security import HTTPAuthorizationCredentials
 from app.services.auth_service import AuthService
 
 router = APIRouter(prefix="/auth", tags=["Identity & Access Management"])
@@ -61,3 +67,14 @@ def get_current_member_profile(
 ):
     """Return currently authenticated member identity and role."""
     return current_user
+
+
+@router.post("/logout")
+def logout(
+    credentials: HTTPAuthorizationCredentials = Depends(security_scheme),
+    _current_user: Member = Depends(get_current_user)
+):
+    """Revoke the currently authenticated bearer token."""
+    payload = decode_access_token(credentials.credentials)
+    revoke_access_token(credentials.credentials, payload["exp"])
+    return {"message": "Logged out successfully."}

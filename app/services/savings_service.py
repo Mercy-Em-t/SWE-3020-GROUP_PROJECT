@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from app.interfaces.payment import IPaymentGateway
 from app.repositories.ledger_repo import LedgerRepository
+from app.repositories.ledger_repo import quantize_money
 from app.repositories.audit_repo import AuditRepository
 from app.schemas.savings import DepositRequest, DepositResponse
 
@@ -24,10 +25,26 @@ class SavingsLedgerService:
         if not account:
             raise ValueError(f"Savings account for member ID {request.member_id} does not exist.")
 
+        amount = quantize_money(request.amount)
+        if request.idempotency_key:
+            existing = self.ledger_repo.get_by_idempotency_key(
+                account.id, request.idempotency_key
+            )
+            if existing:
+                return DepositResponse(
+                    success=True,
+                    reference_code=existing.reference_code,
+                    amount=existing.amount,
+                    new_savings_balance=existing.balance_after,
+                    new_total_shares=existing.balance_after,
+                    timestamp=existing.timestamp,
+                    message="Savings deposit was already processed."
+                )
+
         # 1. Dispatch through pluggable payment gateway strategy (M-Pesa / Bank)
         payment_res = await self.gateway.initiate_deposit(
             phone_number=request.phone_number,
-            amount=request.amount,
+            amount=amount,
             reference=f"DEP-{account.id}-{int(datetime.now(timezone.utc).timestamp())}"
         )
 
@@ -37,9 +54,10 @@ class SavingsLedgerService:
         # 2. Enforce ACID double-entry balance update & ledger record
         tx = self.ledger_repo.record_deposit(
             account_id=account.id,
-            amount=request.amount,
+            amount=amount,
             reference_code=payment_res.transaction_reference,
-            description=f"Savings deposit via {request.payment_channel.upper()}"
+            description=f"Savings deposit via {request.payment_channel.upper()}",
+            idempotency_key=request.idempotency_key
         )
 
         # 3. Append forensic audit log
@@ -48,7 +66,8 @@ class SavingsLedgerService:
             action="DEPOSIT_COMPLETED",
             entity_name="LedgerTransaction",
             entity_id=tx.id,
-            delta=f"+KES {request.amount:.2f} (New Balance: KES {tx.balance_after:.2f})"
+            delta=f"+KES {amount:.2f} (New Balance: KES {tx.balance_after:.2f})",
+            commit=False
         )
 
         return DepositResponse(

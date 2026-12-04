@@ -38,7 +38,7 @@ class LoanRepaymentRequest(BaseModel):
     """API Schema DTO: Validated loan repayment payload with external payment reference."""
     loan_id: int
     amount: Decimal = Field(..., gt=0)
-    payment_reference: str
+    payment_reference: str = Field(..., min_length=1, max_length=60)
 
 
 class LoanResponse(BaseModel):
@@ -51,6 +51,7 @@ class LoanResponse(BaseModel):
     interest_rate: float
     duration_months: int
     total_repayable: float
+    monthly_installment: Decimal
     balance_outstanding: float
     penalty_accumulated: float
     status: str

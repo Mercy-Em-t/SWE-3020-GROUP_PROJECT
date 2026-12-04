@@ -3,6 +3,7 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 from app.repositories.base import BaseRepository
 from app.models.entities import Loan, GuarantorCommitment
+from app.repositories.ledger_repo import quantize_money
 
 
 class LoanRepository(BaseRepository[Loan]):
@@ -23,11 +24,11 @@ class LoanRepository(BaseRepository[Loan]):
         commitment = GuarantorCommitment(
             loan_id=loan_id,
             guarantor_member_id=guarantor_id,
-            amount_guaranteed=float(amount),
+            amount_guaranteed=quantize_money(amount),
             status="PENDING"
         )
         self.db.add(commitment)
-        self.db.commit()
+        self.db.flush()
         self.db.refresh(commitment)
         return commitment
 
@@ -35,7 +36,7 @@ class LoanRepository(BaseRepository[Loan]):
         loan = self.get_by_id(loan_id)
         if loan:
             loan.status = status
-            self.db.commit()
+            self.db.flush()
             self.db.refresh(loan)
         return loan
 
@@ -44,9 +45,12 @@ class LoanRepository(BaseRepository[Loan]):
         if not loan:
             raise ValueError(f"Loan with ID {loan_id} not found.")
 
-        loan.balance_outstanding = max(0.0, float(loan.balance_outstanding) - float(amount))
-        if loan.balance_outstanding == 0.0:
+        loan.balance_outstanding = max(
+            Decimal("0.00"),
+            quantize_money(loan.balance_outstanding) - quantize_money(amount)
+        )
+        if loan.balance_outstanding == Decimal("0.00"):
             loan.status = "CLOSED"
-        self.db.commit()
+        self.db.flush()
         self.db.refresh(loan)
         return loan

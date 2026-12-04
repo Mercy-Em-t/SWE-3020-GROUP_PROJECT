@@ -3,6 +3,7 @@ import hmac
 import base64
 import json
 import time
+import threading
 from typing import Dict, Any, Optional
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -13,6 +14,29 @@ from app.models.entities import Member, UserRole
 from app.repositories.member_repo import MemberRepository
 
 security_scheme = HTTPBearer(auto_error=False)
+_revoked_tokens: Dict[str, int] = {}
+_revoked_tokens_lock = threading.Lock()
+
+
+def revoke_access_token(token: str, expires_at: int) -> None:
+    """Block a signed token until its expiration using its SHA-256 digest."""
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = int(time.time())
+    with _revoked_tokens_lock:
+        for expired_digest, expiry in list(_revoked_tokens.items()):
+            if expiry < now:
+                del _revoked_tokens[expired_digest]
+        _revoked_tokens[digest] = expires_at
+
+
+def is_access_token_revoked(token: str) -> bool:
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = int(time.time())
+    with _revoked_tokens_lock:
+        for expired_digest, expiry in list(_revoked_tokens.items()):
+            if expiry < now:
+                del _revoked_tokens[expired_digest]
+        return digest in _revoked_tokens
 
 
 def hash_password(password: str) -> str:
@@ -75,6 +99,11 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired access token."
+        )
+    if is_access_token_revoked(token):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Access token has been revoked."
         )
     email = payload.get("sub")
     if not email:

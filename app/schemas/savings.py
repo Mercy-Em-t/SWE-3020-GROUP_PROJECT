@@ -9,6 +9,7 @@ class DepositRequest(BaseModel):
     amount: Decimal = Field(..., gt=0, description="Deposit amount must be strictly greater than 0")
     phone_number: str = Field(..., pattern=r"^\+?[0-9]{10,15}$")
     payment_channel: Optional[str] = "mpesa"  # "mpesa" or "bank"
+    idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=100)
 
 class DepositResponse(BaseModel):
     """API Schema DTO: Deposit confirmation payload reporting updated ledger balances."""

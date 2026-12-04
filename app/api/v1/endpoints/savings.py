@@ -1,3 +1,4 @@
+import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
@@ -21,6 +22,7 @@ from app.services.savings_service import SavingsLedgerService
 from app.services.loan_service import LoanCalculationService
 
 router = APIRouter(prefix="/savings", tags=["Transactional Core & Ledger"])
+logger = logging.getLogger(__name__)
 
 
 def get_savings_service(channel: str = "mpesa", db: Session = Depends(get_db)) -> SavingsLedgerService:
@@ -41,11 +43,23 @@ async def make_deposit(
     ensure_self_or_admin(request.member_id, current_user)
     service = get_savings_service(channel=request.payment_channel or "mpesa", db=db)
     try:
-        return await service.process_deposit(request, actor_email=current_user.email)
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        with db.begin_nested():
+            response = await service.process_deposit(request, actor_email=current_user.email)
+        db.commit()
+        return response
+    except ValueError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Savings account not found."
+        )
+    except Exception:
+        db.rollback()
+        logger.exception("Deposit processing failed.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to process deposit."
+        )
 
 
 @router.get("/account/{member_id}", response_model=SavingsAccountSummary)

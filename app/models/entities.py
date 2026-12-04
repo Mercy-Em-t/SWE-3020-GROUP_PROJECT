@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
+from decimal import Decimal
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text, Numeric, UniqueConstraint
 from sqlalchemy.orm import relationship
 import enum
 from app.core.database import Base
@@ -59,8 +60,8 @@ class SavingsAccount(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     member_id = Column(Integer, ForeignKey("members.id"), unique=True, nullable=False)
-    total_shares = Column(Float, default=0.0, nullable=False)
-    total_savings = Column(Float, default=0.0, nullable=False)
+    total_shares = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    total_savings = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
     member = relationship("Member", back_populates="account")
@@ -70,13 +71,18 @@ class SavingsAccount(Base):
 class LedgerTransaction(Base):
     """Domain Entity: Immutable append-only journal transaction record for auditing."""
     __tablename__ = "ledger_transactions"
+    __table_args__ = (
+        UniqueConstraint("account_id", "idempotency_key", name="uq_ledger_account_idempotency"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     account_id = Column(Integer, ForeignKey("savings_accounts.id"), nullable=False)
+    loan_id = Column(Integer, ForeignKey("loans.id"), nullable=True)
     transaction_type = Column(String(30), nullable=False)
-    amount = Column(Float, nullable=False)
-    balance_after = Column(Float, nullable=False)
+    amount = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    balance_after = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     reference_code = Column(String(60), unique=True, index=True, nullable=False)
+    idempotency_key = Column(String(100), index=True, nullable=True)
     description = Column(String(255), nullable=True)
     timestamp = Column(DateTime, default=utc_now, nullable=False)
 
@@ -89,12 +95,13 @@ class Loan(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     member_id = Column(Integer, ForeignKey("members.id"), nullable=False)
-    principal_amount = Column(Float, nullable=False)
+    principal_amount = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     interest_rate = Column(Float, nullable=False)
     duration_months = Column(Integer, nullable=False)
-    total_repayable = Column(Float, nullable=False)
-    balance_outstanding = Column(Float, nullable=False)
-    penalty_accumulated = Column(Float, default=0.0, nullable=False)
+    monthly_installment = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    total_repayable = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    balance_outstanding = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    penalty_accumulated = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     status = Column(String(20), default=LoanStatus.PENDING.value, nullable=False)
     created_at = Column(DateTime, default=utc_now)
     due_date = Column(DateTime, nullable=False)
@@ -110,7 +117,7 @@ class GuarantorCommitment(Base):
     id = Column(Integer, primary_key=True, index=True)
     loan_id = Column(Integer, ForeignKey("loans.id"), nullable=False)
     guarantor_member_id = Column(Integer, ForeignKey("members.id"), nullable=False)
-    amount_guaranteed = Column(Float, nullable=False)
+    amount_guaranteed = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     status = Column(String(20), default=GuarantorStatus.PENDING.value, nullable=False)
     responded_at = Column(DateTime, nullable=True)
 

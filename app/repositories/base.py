@@ -18,6 +18,6 @@ class BaseRepository(IBaseRepository[ModelType], Generic[ModelType]):
 
     def create(self, entity: ModelType) -> ModelType:
         self.db.add(entity)
-        self.db.commit()
+        self.db.flush()
         self.db.refresh(entity)
         return entity

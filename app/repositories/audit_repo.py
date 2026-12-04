@@ -15,7 +15,8 @@ class AuditRepository(BaseRepository[AuditLog]):
         entity_name: str,
         entity_id: int = None,
         delta: str = None,
-        ip_address: str = "127.0.0.1"
+        ip_address: str = "127.0.0.1",
+        commit: bool = True
     ) -> AuditLog:
         entry = AuditLog(
             actor_email=actor_email,
@@ -26,7 +27,9 @@ class AuditRepository(BaseRepository[AuditLog]):
             ip_address=ip_address
         )
         self.db.add(entry)
-        self.db.commit()
+        self.db.flush()
+        if commit:
+            self.db.commit()
         self.db.refresh(entry)
         return entry
 

@@ -26,9 +26,10 @@ class LoanCalculationService(ILoanCalculator):
         Rule: Maximum borrowing limit = 3x accumulated shares.
         Boundary: If shares <= 0, limit is strictly 0.0.
         """
-        if total_shares <= 0.0:
+        shares_value = float(total_shares)
+        if shares_value <= 0.0:
             return 0.0
-        return round(total_shares * self.multiplier, 2)
+        return round(shares_value * self.multiplier, 2)
 
     def calculate_amortization(self, principal: float, annual_rate: float = None, duration_months: int = 12) -> Dict[str, Any]:
         """

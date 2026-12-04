@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
@@ -17,10 +18,11 @@ from app.schemas.loan import (
     LoanVettingDecision
 )
 from app.repositories.ledger_repo import LedgerRepository
+from app.repositories.ledger_repo import quantize_money
 from app.repositories.loan_repo import LoanRepository
 from app.repositories.member_repo import MemberRepository
 from app.repositories.audit_repo import AuditRepository
-from app.models.entities import Loan, Member, LoanStatus
+from app.models.entities import Loan, Member, LoanStatus, TransactionType
 from app.services.loan_service import LoanCalculationService
 
 router = APIRouter(prefix="/loans", tags=["Credit & Loan Engine"])
@@ -172,36 +174,53 @@ def apply_for_loan(
 
     loan = Loan(
         member_id=request.member_id,
-        principal_amount=float(request.principal_amount),
+        principal_amount=quantize_money(request.principal_amount),
         interest_rate=amort["annual_interest_rate"],
         duration_months=request.duration_months,
-        total_repayable=amort["total_repayable"],
-        balance_outstanding=amort["total_repayable"],
+        monthly_installment=quantize_money(Decimal(str(amort["monthly_installment"]))),
+        total_repayable=quantize_money(Decimal(str(amort["total_repayable"]))),
+        balance_outstanding=quantize_money(Decimal(str(amort["total_repayable"]))),
         status=initial_status,
         due_date=due
     )
-    created_loan = loan_repo.create(loan)
+    try:
+        with db.begin_nested():
+            created_loan = loan_repo.create(loan)
 
-    # Attach guarantors
-    for g in request.guarantors:
-        loan_repo.add_guarantor(
-            created_loan.id,
-            g.guarantor_member_id,
-            g.amount_guaranteed
-        )
+            for g in request.guarantors:
+                loan_repo.add_guarantor(
+                    created_loan.id,
+                    g.guarantor_member_id,
+                    quantize_money(Decimal(str(g.amount_guaranteed)))
+                )
 
-    audit_repo.log_event(
-        actor_email=current_user.email,
-        action="LOAN_SUBMITTED" if initial_status == "PENDING" else "LOAN_APPROVED",
-        entity_name="Loan",
-        entity_id=created_loan.id,
-        delta=(
-            f"Principal: KES {created_loan.principal_amount:.2f}, "
-            f"Status: {initial_status}"
-        )
-    )
+            if auto_approve:
+                ledger_repo.record_loan_transaction(
+                    account_id=account.id,
+                    loan_id=created_loan.id,
+                    transaction_type=TransactionType.LOAN_DISBURSEMENT,
+                    amount=created_loan.principal_amount,
+                    balance_after=created_loan.balance_outstanding,
+                    reference_code=f"LOAN-DISB-{created_loan.id}",
+                    description=f"Disbursement for loan {created_loan.id}"
+                )
 
-    db.refresh(created_loan)
+            audit_repo.log_event(
+                actor_email=current_user.email,
+                action="LOAN_SUBMITTED" if initial_status == "PENDING" else "LOAN_APPROVED",
+                entity_name="Loan",
+                entity_id=created_loan.id,
+                delta=(
+                    f"Principal: KES {created_loan.principal_amount:.2f}, "
+                    f"Status: {initial_status}"
+                ),
+                commit=False
+            )
+        db.commit()
+        db.refresh(created_loan)
+    except Exception:
+        db.rollback()
+        raise
     return to_loan_response(created_loan)
 
 
@@ -233,14 +252,35 @@ def vet_loan(
             detail="You cannot vet your own loan application."
         )
 
-    updated_loan = loan_repo.update_loan_status(loan_id, decision.status)
-    audit_repo.log_event(
-        actor_email=admin.email,
-        action=f"LOAN_{decision.status}",
-        entity_name="Loan",
-        entity_id=loan_id,
-        delta=f"Decision: {decision.status}. Notes: {decision.review_notes or 'None'}"
-    )
+    try:
+        with db.begin_nested():
+            updated_loan = loan_repo.update_loan_status(loan_id, decision.status)
+            if decision.status == LoanStatus.APPROVED.value:
+                account = LedgerRepository(db).get_by_member_id(loan.member_id)
+                if not account:
+                    raise ValueError("Member savings account not found.")
+                LedgerRepository(db).record_loan_transaction(
+                    account_id=account.id,
+                    loan_id=loan.id,
+                    transaction_type=TransactionType.LOAN_DISBURSEMENT,
+                    amount=loan.principal_amount,
+                    balance_after=loan.balance_outstanding,
+                    reference_code=f"LOAN-DISB-{loan.id}",
+                    description=f"Disbursement for loan {loan.id}"
+                )
+            audit_repo.log_event(
+                actor_email=admin.email,
+                action=f"LOAN_{decision.status}",
+                entity_name="Loan",
+                entity_id=loan_id,
+                delta=f"Decision: {decision.status}. Notes: {decision.review_notes or 'None'}",
+                commit=False
+            )
+        db.commit()
+        db.refresh(updated_loan)
+    except Exception:
+        db.rollback()
+        raise
     return to_loan_response(updated_loan)
 
 
@@ -261,17 +301,56 @@ def repay_loan(
         )
     ensure_self_or_admin(loan.member_id, current_user)
 
-    updated_loan = loan_repo.apply_repayment(request.loan_id, request.amount)
-    audit_repo.log_event(
-        actor_email=current_user.email,
-        action="LOAN_REPAYMENT_APPLIED",
-        entity_name="Loan",
-        entity_id=updated_loan.id,
-        delta=(
-            f"Paid: KES {request.amount:.2f}, "
-            f"Remaining: KES {updated_loan.balance_outstanding:.2f}"
+    ledger_repo = LedgerRepository(db)
+    previous_payment = ledger_repo.get_by_reference_code(request.payment_reference)
+    if previous_payment:
+        amount = quantize_money(request.amount)
+        if (
+            previous_payment.transaction_type != TransactionType.LOAN_REPAYMENT.value
+            or previous_payment.loan_id != loan.id
+            or previous_payment.amount != amount
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Payment reference has already been used."
+            )
+        return to_loan_response(loan)
+
+    account = ledger_repo.get_by_member_id(loan.member_id)
+    if not account:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Member account not found."
         )
-    )
+    try:
+        with db.begin_nested():
+            payment_amount = quantize_money(request.amount)
+            updated_loan = loan_repo.apply_repayment(request.loan_id, payment_amount)
+            ledger_repo.record_loan_transaction(
+                account_id=account.id,
+                loan_id=updated_loan.id,
+                transaction_type=TransactionType.LOAN_REPAYMENT,
+                amount=payment_amount,
+                balance_after=updated_loan.balance_outstanding,
+                reference_code=request.payment_reference,
+                description=f"Repayment for loan {updated_loan.id}"
+            )
+            audit_repo.log_event(
+                actor_email=current_user.email,
+                action="LOAN_REPAYMENT_APPLIED",
+                entity_name="Loan",
+                entity_id=updated_loan.id,
+                delta=(
+                    f"Paid: KES {payment_amount:.2f}, "
+                    f"Remaining: KES {updated_loan.balance_outstanding:.2f}"
+                ),
+                commit=False
+            )
+        db.commit()
+        db.refresh(updated_loan)
+    except Exception:
+        db.rollback()
+        raise
     return to_loan_response(updated_loan)
 
 
